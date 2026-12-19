@@ -11,7 +11,7 @@ import Brick.Widgets.Border.Style
 import Brick.Widgets.Center
 import Brick.Widgets.Edit (Editor, editor, renderEditor, handleEditorEvent, getEditContents, editFocusedAttr)
 import Control.Concurrent (forkIO)
-import Control.Exception (try, SomeException)
+import Control.Exception (try, SomeException, catch, throwIO)
 import Control.Monad (void, when)
 import Control.Monad.IO.Class (liftIO)
 import Data.List (intercalate)
@@ -689,9 +689,19 @@ runApp = do
   let buildVty = VCP.mkVty V.defaultConfig
   initialVty <- buildVty
 
-  void $ customMain initialVty buildVty (Just chan)
+  void $ runBrickApp initialVty buildVty (Just chan)
     (appWithSearch chan)
     (initialState cwd arch stableVersion)
+
+-- | Run the app on an already built Vty, like brick 2's 'customMain'.
+runBrickApp :: Ord n => V.Vty -> IO V.Vty -> Maybe (BChan e) -> App s e n -> s -> IO s
+runBrickApp initialVty buildVty mChan brickApp st = do
+  let restoreInitialState = V.restoreInputState (V.inputIface initialVty)
+  (st', vty) <- customMainWithVty initialVty buildVty mChan brickApp st
+    `catch` \e -> restoreInitialState >> throwIO (e :: SomeException)
+  V.shutdown vty
+  restoreInitialState
+  return st'
 
 detectArch :: IO String
 detectArch = do
